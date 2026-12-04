@@ -39,7 +39,7 @@ while True:
         break
 
     # Resize frame for faster processing (optional)
-    frame = cv2.resize(frame, (1200, 800))
+    frame = cv2.resize(frame, (800, 600))
 
     # Get the current timestamp for speed calculations
     now = time.time()
