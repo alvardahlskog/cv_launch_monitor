@@ -78,7 +78,7 @@ while True:
                 cv2.circle(frame, center, 5, (0, 0, 255), -1)
 
     # Calculate angle and speed if we have a previous center and time
-    if prev_center is not None and prev_time is not None:
+    if center is not None and prev_center is not None and prev_time is not None:
         dt = now - prev_time
         if dt > 0:
             dx = center[0] - prev_center[0]
@@ -151,7 +151,7 @@ while True:
         (255, 255, 255),
         2,
     )
-    
+
     cv2.putText(
         frame,
         f"Speed: {peak_speed_mps:.2f} m/s",
