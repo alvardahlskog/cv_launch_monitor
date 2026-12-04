@@ -111,11 +111,7 @@ while True:
                     state = "LOCKED (Press 'r' to reset)"
                     locked = True
 
-            # 4. Reset when the ball leaves the screen
-            else:
-                prev_center = None
-                prev_time = None
-                state = "WAITING"
+            
 
     prev_center = center
     prev_time = now
