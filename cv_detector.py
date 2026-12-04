@@ -87,12 +87,10 @@ while True:
             speed_mps = (math.hypot(dx, dy) * meters_per_pixel) / dt
             angle_deg = math.degrees(math.atan2(dy, dx))
 
-            # 1. Hold still -> auto-calibrate scale & arm detector
-            if speed_mps < STILL_SPEED_MPS:
+            # 1. Hold still -> auto-calibrate scale & arm detector (only if not locked)
+            if not locked and speed_mps < STILL_SPEED_MPS:
                 radii.append(radius)
-                meters_per_pixel = BALL_DIAMETER_M / (
-                    2.0 * (sum(radii) / len(radii))
-                )
+                meters_per_pixel = BALL_DIAMETER_M / (2.0 * (sum(radii) / len(radii)))
                 state = "ARMED"
                 launch_frames = 0
 
@@ -103,12 +101,14 @@ while True:
                 peak_speed_mps = speed_mps
                 launch_frames = 1
 
-            # 3. Capture peak speed & steady angle over first 3 frames
+            # 3. Capture peak speed & steady angle, then lock results
             elif state == "LAUNCHED":
                 launch_frames += 1
                 peak_speed_mps = max(peak_speed_mps, speed_mps)
                 if launch_frames == 3:
                     launch_angle = angle_deg
+                    state = "LOCKED (Press 'r' to reset)"
+                    locked = True
 
             # 4. Reset when the ball leaves the screen
             else:
@@ -165,9 +165,18 @@ while True:
     # Display the output frame
     cv2.imshow("Tennis Ball Tracker", frame)
 
-    # Press 'q' to exit
-    if cv2.waitKey(1) & 0xFF == ord("q"):
+    # Press 'q' to exit, or 'r' to reset the state
+    key = cv2.waitKey(1) & 0xFF
+    if key == ord("q"):
         break
+    elif key == ord("r"):
+        locked = False
+        state = "WAITING"
+        launch_angle = 0.0
+        peak_speed_mps = 0.0
+        launch_frames = 0
+        radii.clear()
+        pts.clear()
 
 cap.release()
 cv2.destroyAllWindows()
