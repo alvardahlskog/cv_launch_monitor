@@ -1,4 +1,9 @@
-## This is a sample code for a computer vision detector using OpenCV.
+"""
+Sample webcam-based tennis-ball detector using OpenCV.
+
+This script shows the same color detection and launch-state concepts as the
+video analyser, using the webcam and wall-clock time for measurements.
+"""
 
 from collections import deque
 import cv2
@@ -6,15 +11,16 @@ import numpy as np
 import math
 import time
 
-# Calibration & Launch Detection Constants
-BALL_DIAMETER_M = 0.067  # Standard tennis ball (6.7 cm)
-STILL_SPEED_MPS = 0.15  # Below this = holding still
-LAUNCH_SPEED_MPS = 0.40  # Above this = launched
+# Calibration and launch-threshold constants.
+BALL_DIAMETER_M = 0.067  # Standard tennis-ball diameter.
+STILL_SPEED_MPS = 0.15  # Speeds below this are considered stationary.
+LAUNCH_SPEED_MPS = 0.40  # Speeds above this trigger launch detection.
 
+# Keep a small sample of measured radii to improve pixel-to-meter calibration.
 radii = deque(maxlen=10)
 prev_center = None
 prev_time = None
-meters_per_pixel = 0.002  # Auto-updates when you hold the ball still
+meters_per_pixel = 0.002  # Updated when the ball is held still.
 
 state = "WAITING"
 locked = False
@@ -22,16 +28,16 @@ launch_angle = 0.0
 peak_speed_mps = 0.0
 launch_frames = 0
 
-# 1. Define the HSV color range for a standard optic-yellow tennis ball
-# Note: You may need to tweak these values depending on your lighting conditions
+# HSV isolates the ball's color better than RGB under uneven lighting.
+# Adjust these ranges if the ball is not detected consistently.
 GREEN_LOWER = (29, 86, 6)
 GREEN_UPPER = (64, 255, 255)
 
-# 2. Initialize a deque to store the ball's past center coordinates for the trail
+# The deque stores only the latest trail points, then discards old ones.
 MAX_TRAIL_LENGTH = 32
 pts = deque(maxlen=MAX_TRAIL_LENGTH)
 
-# 3. Start video capture (use 0 for webcam, or replace with "tennis_video.mp4")
+# Camera index 0 uses the default webcam.  A video filename can replace 0.
 cap = cv2.VideoCapture(0)
 
 while True:
@@ -39,10 +45,10 @@ while True:
     if not ret:
         break
 
-    # Resize frame for faster processing (optional)
+    # A fixed resolution keeps processing and measurements consistent.
     frame = cv2.resize(frame, (800, 600))
 
-    # Get the current timestamp for speed calculations
+    # Wall-clock time is used because live webcam capture has no fixed FPS.
     now = time.time()
 
     # Blur the frame to reduce high-frequency noise, then convert to HSV color space
@@ -54,7 +60,7 @@ while True:
     mask = cv2.erode(mask, None, iterations=2)
     mask = cv2.dilate(mask, None, iterations=2)
 
-    # Find contours in the mask
+    # Contours describe the boundaries of each white (detected) region.
     contours, _ = cv2.findContours(
         mask.copy(), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )

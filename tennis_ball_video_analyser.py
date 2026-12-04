@@ -1,3 +1,10 @@
+"""
+Analyze a high-frame-rate tennis-ball video for launch speed and angle.
+
+The program detects the ball by color, calibrates pixels-to-meters while the
+ball is stationary, and records measurements after a sudden increase in speed.
+"""
+
 from collections import deque
 import math
 import tkinter as tk
@@ -5,7 +12,7 @@ from tkinter import filedialog
 import cv2
 import numpy as np
 
-# 1. Open a native file-selection window to pick your iPhone Slo-Mo video
+# Ask the operating system for a video instead of hard-coding a file path.
 root = tk.Tk()
 root.withdraw()
 video_path = filedialog.askopenfilename(
@@ -20,28 +27,35 @@ if not video_path:
     print("No video selected. Exiting.")
     exit()
 
-# 2. HSV color range for a tennis ball (tweak if outdoor/indoor lighting shifts hue)
-GREEN_LOWER = (22, 50, 90)   # H: 22-45 (yellow-green), S >= 50, V >= 90 (ignores dark clothes!)
+# OpenCV uses HSV color channels for the mask.  The values below isolate
+# yellow-green tennis balls while rejecting most dark pixels.
+GREEN_LOWER = (22, 50, 90)
 GREEN_UPPER = (45, 255, 255)
 
-# 3. Physics & Calibration Constants
-BALL_DIAMETER_M = 0.067  # Standard tennis ball (6.7 cm)
-TRUE_FPS = 240.0  # Force 240 fps (iPhone .MOV metadata often reports 30 fps)
-FRAME_STRIDE = 4  # Compare 4 frames apart to smooth out 1-pixel jitter
-STILL_SPEED_MPS = 0.50  # Below this = stationary (calibrates scale)
-LAUNCH_SPEED_MPS = 2.00  # Above this = launch triggered
+# Measurement and calibration constants.
+BALL_DIAMETER_M = 0.067  # Standard tennis-ball diameter.
+TRUE_FPS = 240.0  # iPhone metadata may report 30 fps despite recording 240 fps.
+FRAME_STRIDE = 4  # Compare spaced-out positions to reduce pixel-jitter noise.
+STILL_SPEED_MPS = 0.50  # Speeds below this are used for scale calibration.
+LAUNCH_SPEED_MPS = 2.00  # Speeds above this transition to the launch state.
 
+# Track recent positions and radii.  The short, bounded deques prevent memory
+# growth and provide a stable sample of only the latest measurements.
 pts = deque(maxlen=64)
 history = deque(maxlen=FRAME_STRIDE + 1)
 radii = deque(maxlen=15)
 
-meters_per_pixel = 0.002  # Auto-updates if ball starts still; or set manually
-state = "WAITING"  # Change to "ARMED" if the ball is already moving at frame 1
+# The scale is recalculated while the ball is stationary.  This default is
+# used until enough radius samples have been collected.
+meters_per_pixel = 0.002
+
+state = "WAITING"
 locked = False
 launch_angle = 0.0
 peak_speed_mps = 0.0
 launch_samples = 0
 
+# VideoCapture owns the file and must be released even if processing stops.
 cap = cv2.VideoCapture(video_path)
 if not cap.isOpened():
     print("ERROR: Could not open the selected video file.")
@@ -52,8 +66,8 @@ frame_idx = 0
 while True:
     ret, frame = cap.read()
     if not ret:
-        # Pause on the final frame when video ends so you can read the numbers,
-        # press 'p' to replay or 'q' to quit
+        # Keep the final frame visible so results can be read after playback.
+        # Press p to replay the video or q to close it.
         key = cv2.waitKey(0) & 0xFF
         if key == ord("p"):
             cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
@@ -71,18 +85,21 @@ while True:
 
     frame_idx += 1
 
-    # Resize proportionally so vertical or horizontal iPhone video is not stretched
+    # Resize proportionally: neither orientation is stretched.
     h, w = frame.shape[:2]
     scale = 720.0 / max(h, w)
     frame = cv2.resize(frame, (int(w * scale), int(h * scale)))
 
+    # Blurring limits noise, while HSV improves color detection over RGB.
     blurred = cv2.GaussianBlur(frame, (11, 11), 0)
     hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
 
+    # Morphological operations remove tiny mask specks and close small gaps.
     mask = cv2.inRange(hsv, GREEN_LOWER, GREEN_UPPER)
     mask = cv2.erode(mask, None, iterations=2)
     mask = cv2.dilate(mask, None, iterations=2)
 
+    # Only external contours are needed; holes inside the ball are irrelevant.
     contours, _ = cv2.findContours(
         mask.copy(), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
@@ -91,6 +108,8 @@ while True:
     best_contour = None
     best_area = 0
 
+    # Reject clearly too-large, too-small, or irregular regions.  Among the
+    # remaining candidates, retain the largest one that resembles a circle.
     for c in contours:
         area = cv2.contourArea(c)
         if area < 80 or area > 4000:
@@ -110,6 +129,8 @@ while True:
         M = cv2.moments(best_contour)
 
         if M["m00"] > 0 and radius > 5:
+            # A moments-based centroid is usually more stable than the circle
+            # center when the detected contour is slightly irregular.
             center = (int(M["m10"] / M["m00"]), int(M["m01"] / M["m00"]))
             cv2.circle(frame, (int(x), int(y)), int(radius), (0, 255, 255), 2)
             cv2.circle(frame, center, 5, (0, 0, 255), -1)
@@ -122,12 +143,13 @@ while True:
 
                 if dt > 0:
                     dx = center[0] - old_center[0]
-                    dy = old_center[1] - center[1]  # Inverted Y axis
+                    # Invert the image Y axis so positive Y means upward.
+                    dy = old_center[1] - center[1]
 
                     speed_mps = (math.hypot(dx, dy) * meters_per_pixel) / dt
                     angle_deg = math.degrees(math.atan2(dy, dx))
 
-                    # 1. Stationary -> calibrate pixel-to-meter scale & arm detector
+                    # State 1: stationary -> estimate scale and arm detection.
                     if not locked and speed_mps < STILL_SPEED_MPS:
                         radii.append(radius)
                         meters_per_pixel = BALL_DIAMETER_M / (
@@ -136,14 +158,15 @@ while True:
                         state = "ARMED"
                         launch_samples = 0
 
-                    # 2. Sudden acceleration -> launch triggered
+                    # State 2: armed -> a sudden speed increase starts launch capture.
                     elif state == "ARMED" and speed_mps >= LAUNCH_SPEED_MPS:
                         state = "LAUNCHED"
                         launch_angle = angle_deg
                         peak_speed_mps = speed_mps
                         launch_samples = 1
 
-                    # 3. Sample first 12 frames (~50ms at 240fps) then lock readout
+                    # State 3: collect a short stable sample, then lock the readout.
+                    # This avoids retaining a noisy, isolated first speed value.
                     elif state == "LAUNCHED":
                         launch_samples += 1
                         peak_speed_mps = max(peak_speed_mps, speed_mps)
