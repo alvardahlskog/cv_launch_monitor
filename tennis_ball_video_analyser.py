@@ -29,7 +29,7 @@ if not video_path:
 
 # OpenCV uses HSV color channels for the mask.  The values below isolate
 # yellow-green tennis balls while rejecting most dark pixels.
-GREEN_LOWER = (22, 50, 90)
+GREEN_LOWER = (27, 75, 95)
 GREEN_UPPER = (45, 255, 255)
 
 # Measurement and calibration constants.
@@ -38,6 +38,9 @@ TRUE_FPS = 240.0  # iPhone metadata may report 30 fps despite recording 240 fps.
 FRAME_STRIDE = 4  # Compare spaced-out positions to reduce pixel-jitter noise.
 STILL_SPEED_MPS = 0.50  # Speeds below this are used for scale calibration.
 LAUNCH_SPEED_MPS = 2.00  # Speeds above this transition to the launch state.
+MAX_JUMP_PX = 60 # Maximum distance between frames to avoid false jumps in position.
+
+
 
 # Track recent positions and radii.  The short, bounded deques prevent memory
 # growth and provide a stable sample of only the latest measurements.
@@ -54,6 +57,28 @@ locked = False
 launch_angle = 0.0
 peak_speed_mps = 0.0
 launch_samples = 0
+est_distance = 0.0
+
+def estimate_distance_m(speed_mps, angle_deg, launch_height_m=1.0):
+    if speed_mps <= 0:
+        return 0.0
+    g, rho, cd, mass = 9.81, 1.225, 0.55, 0.0575
+    area = math.pi * (0.0335 ** 2)
+    k = (rho * cd * area) / (2.0 * mass)
+
+    rad = math.radians(angle_deg)
+    vx, vy = speed_mps * math.cos(rad), speed_mps * math.sin(rad)
+    x, y, dt = 0.0, launch_height_m, 0.005
+
+    while y > 0:
+        v = math.hypot(vx, vy)
+        vx += (-k * v * vx) * dt
+        vy += (-g - k * v * vy) * dt
+        x += vx * dt
+        y += vy * dt
+        if x > 200:
+            break
+    return max(0.0, x)
 
 # VideoCapture owns the file and must be released even if processing stops.
 cap = cv2.VideoCapture(video_path)
@@ -132,8 +157,21 @@ while True:
             # A moments-based centroid is usually more stable than the circle
             # center when the detected contour is slightly irregular.
             center = (int(M["m10"] / M["m00"]), int(M["m01"] / M["m00"]))
-            cv2.circle(frame, (int(x), int(y)), int(radius), (0, 255, 255), 2)
+            cv2.circle(frame, (int(x), int(y)), int(radius), (255, 0, 0), 2)
             cv2.circle(frame, center, 5, (0, 0, 255), -1)
+
+            if len(history) > 0:
+                last_idx, last_center = history[-1]
+                frame_gap = frame_idx - last_idx
+                jump_dist = math.hypot(
+                    center[0] - last_center[0], center[1] - last_center[1]
+                )
+
+                if jump_dist > MAX_JUMP_PX * frame_gap:
+                    history.clear()
+                    pts.clear()
+                    if not locked:
+                        state = "WAITING"
 
             history.append((frame_idx, center))
 
@@ -175,6 +213,7 @@ while True:
                         if launch_samples >= 12:
                             state = "LOCKED (Press 'r' to reset)"
                             locked = True
+                            est_distance = estimate_distance_m(peak_speed_mps, launch_angle)
     else:
         history.clear()
         if not locked:
@@ -228,6 +267,16 @@ while True:
         1,
     )
 
+    cv2.putText(
+        frame,
+        f"Estimated Distance: {est_distance:.2f} m",
+        (20, 140),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        (255, 255, 255),
+        2,
+    )
+
     cv2.imshow("240fps iPhone Launch Monitor", frame)
 
     key = cv2.waitKey(10) & 0xFF
@@ -239,6 +288,7 @@ while True:
         launch_angle = 0.0
         peak_speed_mps = 0.0
         launch_samples = 0
+        est_distance = 0.0
         radii.clear()
         history.clear()
         pts.clear()
@@ -250,6 +300,7 @@ while True:
         launch_angle = 0.0
         peak_speed_mps = 0.0
         launch_samples = 0
+        est_distance = 0.0
         radii.clear()
         history.clear()
         pts.clear()
