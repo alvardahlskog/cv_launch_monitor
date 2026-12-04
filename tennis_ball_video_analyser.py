@@ -21,8 +21,8 @@ if not video_path:
     exit()
 
 # 2. HSV color range for a tennis ball (tweak if outdoor/indoor lighting shifts hue)
-GREEN_LOWER = (29, 86, 6)
-GREEN_UPPER = (64, 255, 255)
+GREEN_LOWER = (22, 50, 90)   # H: 22-45 (yellow-green), S >= 50, V >= 90 (ignores dark clothes!)
+GREEN_UPPER = (45, 255, 255)
 
 # 3. Physics & Calibration Constants
 BALL_DIAMETER_M = 0.067  # Standard tennis ball (6.7 cm)
@@ -88,12 +88,28 @@ while True:
     )
     center = None
 
-    if len(contours) > 0:
-        largest_contour = max(contours, key=cv2.contourArea)
-        ((x, y), radius) = cv2.minEnclosingCircle(largest_contour)
-        M = cv2.moments(largest_contour)
+    best_contour = None
+    best_area = 0
 
-        if M["m00"] > 0 and radius > 8:
+    for c in contours:
+        area = cv2.contourArea(c)
+        if area < 80 or area > 4000:
+            continue
+
+        perimeter = cv2.arcLength(c, True)
+        if perimeter == 0:
+            continue
+        circularity = 4 * math.pi * (area / (perimeter * perimeter))
+
+        if circularity >= 0.65 and area > best_area:
+            best_area = area
+            best_contour = c
+
+    if best_contour is not None:
+        ((x, y), radius) = cv2.minEnclosingCircle(best_contour)
+        M = cv2.moments(best_contour)
+
+        if M["m00"] > 0 and radius > 5:
             center = (int(M["m10"] / M["m00"]), int(M["m01"] / M["m00"]))
             cv2.circle(frame, (int(x), int(y)), int(radius), (0, 255, 255), 2)
             cv2.circle(frame, center, 5, (0, 0, 255), -1)
