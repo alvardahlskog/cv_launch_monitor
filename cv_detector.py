@@ -17,6 +17,7 @@ prev_time = None
 meters_per_pixel = 0.002  # Auto-updates when you hold the ball still
 
 state = "WAITING"
+locked = False
 launch_angle = 0.0
 peak_speed_mps = 0.0
 launch_frames = 0
