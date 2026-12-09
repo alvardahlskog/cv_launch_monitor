@@ -211,7 +211,7 @@ while True:
                         if launch_samples == 6:
                             launch_angle = angle_deg
                         if launch_samples >= 12:
-                            state = "LOCKED (Press 'r' to reset)"
+                            state = "RESULTS READY (P: Replay)"
                             locked = True
                             est_distance = estimate_distance_m(peak_speed_mps, launch_angle)
     else:
@@ -259,7 +259,7 @@ while True:
     )
     cv2.putText(
         frame,
-        "Keys: [Space] Pause  [R] Reset  [P] Replay  [Q] Quit",
+        "Keys: [Space] Pause  [P] Replay  [Q] Quit",
         (20, frame.shape[0] - 20),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.55,
@@ -282,16 +282,6 @@ while True:
     key = cv2.waitKey(10) & 0xFF
     if key == ord("q"):
         break
-    elif key == ord("r"):
-        locked = False
-        state = "WAITING"
-        launch_angle = 0.0
-        peak_speed_mps = 0.0
-        launch_samples = 0
-        est_distance = 0.0
-        radii.clear()
-        history.clear()
-        pts.clear()
     elif key == ord("p"):
         cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
         frame_idx = 0
